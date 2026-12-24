@@ -26,6 +26,70 @@ const PIECES = [
   [[0,0,7],[7,7,7],[0,0,0]],                  // L
 ];
 
+// Skins: cada una con su paleta (índices 1-7, igual que COLORS) y su forma de pintar el bloque.
+// bg/grid opcionales sobrescriben el fondo del canvas y el color de la cuadrícula.
+const SKINS = {
+  retro: {
+    colors: COLORS,
+    block(c, px, py, s, color) {
+      c.fillStyle = color;
+      c.fillRect(px + 1, py + 1, s - 2, s - 2);
+      c.fillStyle = 'rgba(255,255,255,0.12)';
+      c.fillRect(px + 1, py + 1, s - 2, 4);
+    },
+  },
+  neon: {
+    colors: [null, '#00e5ff', '#ffea00', '#d500f9', '#00e676', '#ff1744', '#2979ff', '#ff9100'],
+    bg: '#07070e',
+    grid: '#16162a',
+    block(c, px, py, s, color) {
+      c.save();
+      c.shadowColor = color;
+      c.shadowBlur = s * 0.5;
+      c.fillStyle = color;
+      c.fillRect(px + 2, py + 2, s - 4, s - 4);
+      c.restore();
+    },
+  },
+  pastel: {
+    colors: [null, '#9ad0ec', '#fff3b0', '#e0b0ff', '#b8e0b0', '#f7a8a8', '#b0c4de', '#ffd3a5'],
+    block(c, px, py, s, color) {
+      if (!c.roundRect) { // navegador sin roundRect: rectángulo plano
+        c.fillStyle = color;
+        c.fillRect(px + 1, py + 1, s - 2, s - 2);
+        return;
+      }
+      const r = Math.max(3, s * 0.22);
+      c.fillStyle = color;
+      c.beginPath();
+      c.roundRect(px + 1, py + 1, s - 2, s - 2, r);
+      c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.3)';
+      c.beginPath();
+      c.roundRect(px + 3, py + 2, s - 6, (s - 2) / 3, r * 0.6);
+      c.fill();
+    },
+  },
+  pixel: {
+    colors: [null, '#3ab7d8', '#e8c30f', '#a040c0', '#4caf50', '#d84343', '#3f51b5', '#e58f24'],
+    block(c, px, py, s, color) {
+      c.fillStyle = color;
+      c.fillRect(px + 1, py + 1, s - 2, s - 2);
+      const u = Math.max(2, Math.floor(s / 10));
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      c.fillRect(px + 1, py + 1, s - 2, u);          // borde superior claro
+      c.fillRect(px + 1, py + 1, u, s - 2);          // borde izquierdo claro
+      c.fillStyle = 'rgba(0,0,0,0.3)';
+      c.fillRect(px + 1, py + s - 1 - u, s - 2, u);  // borde inferior oscuro
+      c.fillRect(px + s - 1 - u, py + 1, u, s - 2);  // borde derecho oscuro
+      c.fillStyle = 'rgba(0,0,0,0.12)';              // textura de puntos
+      for (let i = u * 2; i < s - u * 2; i += u * 2)
+        for (let j = u * 2; j < s - u * 2; j += u * 2)
+          c.fillRect(px + i, py + j, u, u);
+    },
+  },
+};
+
 const LINE_SCORES = [0, 100, 300, 500, 800];
 
 const RECORDS_KEY = 'tetris-records';
@@ -56,7 +120,7 @@ const nameEntry = document.getElementById('name-entry');
 const nameInput = document.getElementById('name-input');
 const saveScoreBtn = document.getElementById('save-score-btn');
 
-let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, skin;
 let startLevel = 1, baseLevel = 1;
 // Combo: nº de fijados consecutivos que limpian >=1 línea; se reinicia cuando un fijado no limpia nada.
 let comboGame, maxComboGame;
@@ -181,18 +245,14 @@ function updateHUD() {
 
 function drawBlock(context, x, y, colorIndex, size, alpha) {
   if (!colorIndex) return;
-  const color = COLORS[colorIndex];
+  const sk = SKINS[skin];
   context.globalAlpha = alpha ?? 1;
-  context.fillStyle = color;
-  context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
-  // highlight
-  context.fillStyle = 'rgba(255,255,255,0.12)';
-  context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  sk.block(context, x * size, y * size, size, sk.colors[colorIndex]);
   context.globalAlpha = 1;
 }
 
 function drawGrid() {
-  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--grid').trim();
+  ctx.strokeStyle = SKINS[skin].grid || getComputedStyle(document.documentElement).getPropertyValue('--grid').trim();
   ctx.lineWidth = 0.5;
   for (let c = 1; c < COLS; c++) {
     ctx.beginPath();
@@ -210,6 +270,7 @@ function drawGrid() {
 
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (SKINS[skin].bg) { ctx.fillStyle = SKINS[skin].bg; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   drawGrid();
 
   // board
@@ -233,6 +294,7 @@ function draw() {
 function drawNext() {
   const NB = 30;
   nextCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+  if (SKINS[skin].bg) { nextCtx.fillStyle = SKINS[skin].bg; nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height); }
   const shape = next.shape;
   const offX = Math.floor((4 - shape[0].length) / 2);
   const offY = Math.floor((4 - shape.length) / 2);
@@ -330,6 +392,7 @@ function init() {
 }
 
 document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return; // deja las teclas a los selectores (skin, nivel)
   if (!current) return; // aún en la pantalla de inicio: el juego no ha arrancado
   // No alternar la pausa si el foco está en un control del menú (p.ej. Esc cerrando el selector)
   if ((e.code === 'KeyP' || e.code === 'Escape') && !pauseMenu.contains(document.activeElement)) {
@@ -473,4 +536,18 @@ themeToggle.addEventListener('click', () => {
 });
 
 themeToggle.setAttribute('aria-checked', document.documentElement.dataset.theme === 'light');
+// Skins visuales (independiente del tema claro/oscuro)
+const skinSelect = document.getElementById('skin-select');
+
+try { skin = localStorage.getItem('skin'); } catch (e) { /* almacenamiento no disponible */ }
+if (!SKINS[skin]) skin = 'retro';
+skinSelect.value = skin;
+
+skinSelect.addEventListener('change', () => {
+  skin = SKINS[skinSelect.value] ? skinSelect.value : 'retro';
+  try { localStorage.setItem('skin', skin); } catch (e) { /* almacenamiento no disponible */ }
+  if (current) { draw(); drawNext(); } // repinta al instante si hay partida en curso
+  skinSelect.blur(); // devuelve el foco al juego
+});
+
 showStartScreen();
